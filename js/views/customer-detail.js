@@ -1,6 +1,7 @@
 import {
   getCustomer, addCustomer, updateCustomer, setCustomerArchived, deleteCustomer,
   getProjectsForCustomer, addProject, updateProject, setProjectArchived, deleteProject,
+  getSettings,
 } from "../store.js";
 import { navigate } from "../router.js";
 import { el, showToast, handleStoreError, confirmDialog } from "../ui.js";
@@ -25,8 +26,11 @@ export async function render(container, params) {
     phone: customer?.phone || "",
     address: customer?.address || "",
     hourlyRate: customer?.hourlyRate ?? "",
+    paymentTermsDays: customer?.paymentTermsDays ?? "",
     notes: customer?.notes || "",
   };
+
+  const settings = getSettings();
 
   const nameInput = el("input", { value: form.name, oninput: (e) => (form.name = e.target.value) });
   const contactInput = el("input", { value: form.contactName, oninput: (e) => (form.contactName = e.target.value) });
@@ -34,6 +38,11 @@ export async function render(container, params) {
   const phoneInput = el("input", { value: form.phone, oninput: (e) => (form.phone = e.target.value) });
   const addressInput = el("textarea", { rows: "2", oninput: (e) => (form.address = e.target.value) }, form.address);
   const rateInput = el("input", { type: "number", step: "0.01", min: "0", value: form.hourlyRate, oninput: (e) => (form.hourlyRate = e.target.value) });
+  const termsInput = el("input", {
+    type: "number", min: "0", value: form.paymentTermsDays,
+    placeholder: `Default (${settings.defaultPaymentTermsDays ?? 30} days)`,
+    oninput: (e) => (form.paymentTermsDays = e.target.value),
+  });
   const notesInput = el("textarea", { rows: "2", oninput: (e) => (form.notes = e.target.value) }, form.notes);
 
   const card = el("div", { class: "card" }, [
@@ -41,7 +50,10 @@ export async function render(container, params) {
     el("div", { class: "field-row" }, [field("Name", nameInput), field("Contact name", contactInput)]),
     el("div", { class: "field-row" }, [field("Email", emailInput), field("Phone", phoneInput)]),
     field("Address", addressInput),
-    field("Hourly rate ($)", rateInput),
+    el("div", { class: "field-row" }, [
+      field("Hourly rate ($)", rateInput),
+      field("Payment terms override (days, optional)", termsInput),
+    ]),
     field("Notes", notesInput),
   ]);
 

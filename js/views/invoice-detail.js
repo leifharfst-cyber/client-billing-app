@@ -1,5 +1,5 @@
 import { getInvoice, getCustomer, setInvoicePaid, updateInvoiceNotes, getTimeEntry, retryFinalizeInvoice } from "../store.js";
-import { formatMoney } from "../ids.js";
+import { formatMoney, groupLineItemsByCategory } from "../ids.js";
 import { el, showToast, handleStoreError } from "../ui.js";
 import { downloadInvoicePdf } from "../pdf.js";
 
@@ -41,29 +41,72 @@ export async function render(container, params) {
   ]);
   container.appendChild(header);
 
-  const lineCard = el("div", { class: "card" }, [el("h3", {}, "Line items")]);
-  const wrap = el("div", { class: "table-wrap" });
-  const table = el("table", {}, [
-    el("thead", {}, el("tr", {}, [
-      el("th", {}, "Date"), el("th", {}, "Project"), el("th", {}, "Description"), el("th", {}, "Hours"), el("th", {}, "Rate"), el("th", { class: "text-right" }, "Amount"),
-    ])),
+  let expanded = false;
+  const lineCard = el("div", { class: "card" });
+  const lineHeader = el("div", { class: "actions", style: "align-items:center" }, [
+    el("h3", { style: "margin-right:auto" }, "Line items"),
   ]);
-  const tbody = el("tbody");
-  for (const li of invoice.lineItems) {
-    tbody.appendChild(
-      el("tr", {}, [
-        el("td", {}, li.date),
-        el("td", {}, li.projectName),
-        el("td", {}, li.description || ""),
-        el("td", {}, li.hours.toFixed(2)),
-        el("td", {}, formatMoney(li.rate, invoice.currency)),
-        el("td", { class: "text-right" }, formatMoney(li.amount, invoice.currency)),
-      ])
-    );
+  const breakdownToggle = el("input", { type: "checkbox" });
+  const toggleLabel = el("label", { style: "display:flex;align-items:center;gap:0.4rem;font-size:0.85rem" }, [breakdownToggle, "Show full breakdown"]);
+  lineHeader.appendChild(toggleLabel);
+  lineCard.appendChild(lineHeader);
+
+  const tableSlot = el("div");
+  lineCard.appendChild(tableSlot);
+
+  function renderLineTable() {
+    tableSlot.innerHTML = "";
+    const wrap = el("div", { class: "table-wrap" });
+
+    if (expanded) {
+      const table = el("table", {}, [
+        el("thead", {}, el("tr", {}, [
+          el("th", {}, "Date"), el("th", {}, "Project"), el("th", {}, "Category"), el("th", {}, "Description"), el("th", {}, "Hours"), el("th", {}, "Rate"), el("th", { class: "text-right" }, "Amount"),
+        ])),
+      ]);
+      const tbody = el("tbody");
+      for (const li of invoice.lineItems) {
+        tbody.appendChild(
+          el("tr", {}, [
+            el("td", {}, li.date),
+            el("td", {}, li.projectName),
+            el("td", {}, li.category || ""),
+            el("td", {}, li.description || ""),
+            el("td", {}, li.hours.toFixed(2)),
+            el("td", {}, formatMoney(li.rate, invoice.currency)),
+            el("td", { class: "text-right" }, formatMoney(li.amount, invoice.currency)),
+          ])
+        );
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+    } else {
+      const grouped = groupLineItemsByCategory(invoice.lineItems);
+      const table = el("table", {}, [
+        el("thead", {}, el("tr", {}, [
+          el("th", {}, "Category"), el("th", {}, "Hours"), el("th", {}, "Rate"), el("th", { class: "text-right" }, "Amount"),
+        ])),
+      ]);
+      const tbody = el("tbody");
+      for (const row of grouped) {
+        tbody.appendChild(
+          el("tr", {}, [
+            el("td", {}, row.category),
+            el("td", {}, row.hours.toFixed(2)),
+            el("td", {}, formatMoney(invoice.hourlyRate, invoice.currency)),
+            el("td", { class: "text-right" }, formatMoney(row.amount, invoice.currency)),
+          ])
+        );
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+    }
+    tableSlot.appendChild(wrap);
   }
-  table.appendChild(tbody);
-  wrap.appendChild(table);
-  lineCard.appendChild(wrap);
+
+  breakdownToggle.onchange = () => { expanded = breakdownToggle.checked; renderLineTable(); };
+  renderLineTable();
+
   lineCard.appendChild(el("p", { class: "text-right" }, [el("strong", {}, `Total: ${formatMoney(invoice.total, invoice.currency)}`)]));
   container.appendChild(lineCard);
 
@@ -84,7 +127,7 @@ export async function render(container, params) {
 
   const pdfBtn = el("button", {}, "Export PDF");
   pdfBtn.onclick = () => {
-    try { downloadInvoicePdf(invoice); }
+    try { downloadInvoicePdf(invoice, { expanded }); }
     catch (err) { showToast("Couldn't generate PDF: " + err.message, { error: true }); }
   };
   actions.appendChild(pdfBtn);

@@ -1,19 +1,28 @@
-import { getCustomers, getProjectsForCustomer, getTimeEntries, addTimeEntry, updateTimeEntry, deleteTimeEntry, getCustomer, getProject } from "../store.js";
+import { getCustomers, getProjectsForCustomer, getTimeEntries, addTimeEntry, updateTimeEntry, deleteTimeEntry, getCustomer, getProject, getSettings } from "../store.js";
 import { todayStr } from "../ids.js";
 import { el, showToast, handleStoreError, confirmDialog, openModal, closeModal } from "../ui.js";
 
 export async function render(container, params) {
   const customers = getCustomers();
+  const categories = getSettings().workCategories || [];
   const presetCustomerId = params.query.get("customerId") || "";
 
   let refreshLog = () => {};
-  container.appendChild(renderQuickAdd(customers, presetCustomerId, () => refreshLog()));
-  const { card: logCard, refresh } = renderLog(customers, presetCustomerId);
+  container.appendChild(renderQuickAdd(customers, categories, presetCustomerId, () => refreshLog()));
+  const { card: logCard, refresh } = renderLog(customers, categories, presetCustomerId);
   refreshLog = refresh;
   container.appendChild(logCard);
 }
 
-function renderQuickAdd(customers, presetCustomerId, onAdded) {
+function categorySelect(categories, selected = "") {
+  const select = el("select", {}, [
+    el("option", { value: "" }, "No category"),
+    ...categories.map((c) => el("option", { value: c, selected: c === selected ? "selected" : null }, c)),
+  ]);
+  return select;
+}
+
+function renderQuickAdd(customers, categories, presetCustomerId, onAdded) {
   const card = el("div", { class: "card" }, [el("h2", {}, "Log time")]);
 
   if (customers.length === 0) {
@@ -29,6 +38,7 @@ function renderQuickAdd(customers, presetCustomerId, onAdded) {
   const dateInput = el("input", { type: "date", value: todayStr() });
   const hoursInput = el("input", { type: "number", step: "0.25", min: "0", placeholder: "Hours" });
   const descInput = el("input", { placeholder: "What did you work on?" });
+  const catSelect = categorySelect(categories);
 
   function refreshProjects(customerId) {
     projectSelect.innerHTML = "";
@@ -65,7 +75,7 @@ function renderQuickAdd(customers, presetCustomerId, onAdded) {
 
     saveBtn.disabled = true;
     try {
-      await addTimeEntry({ customerId, projectId, date: dateInput.value, hours, description: descInput.value.trim() });
+      await addTimeEntry({ customerId, projectId, date: dateInput.value, hours, description: descInput.value.trim(), category: catSelect.value });
       showToast("Time logged");
       hoursInput.value = "";
       descInput.value = "";
@@ -84,6 +94,7 @@ function renderQuickAdd(customers, presetCustomerId, onAdded) {
       el("div", { class: "field" }, [el("label", {}, "Project"), projectSelect]),
       el("div", { class: "field" }, [el("label", {}, "Date"), dateInput]),
       el("div", { class: "field" }, [el("label", {}, "Hours"), hoursInput]),
+      el("div", { class: "field" }, [el("label", {}, "Category"), catSelect]),
     ])
   );
   card.appendChild(el("div", { class: "field" }, [el("label", {}, "Description"), descInput]));
@@ -91,7 +102,7 @@ function renderQuickAdd(customers, presetCustomerId, onAdded) {
   return card;
 }
 
-function renderLog(customers, presetCustomerId) {
+function renderLog(customers, categories, presetCustomerId) {
   const card = el("div", { class: "card" }, [el("h2", {}, "Time log")]);
 
   const customerFilter = el("select", {}, [
@@ -129,7 +140,7 @@ function renderLog(customers, presetCustomerId) {
     const wrap = el("div", { class: "table-wrap" });
     const table = el("table", {}, [
       el("thead", {}, el("tr", {}, [
-        el("th", {}, "Date"), el("th", {}, "Customer"), el("th", {}, "Project"),
+        el("th", {}, "Date"), el("th", {}, "Customer"), el("th", {}, "Project"), el("th", {}, "Category"),
         el("th", {}, "Description"), el("th", {}, "Hours"), el("th", {}, "Status"), el("th", {}, ""),
       ])),
     ]);
@@ -143,6 +154,7 @@ function renderLog(customers, presetCustomerId) {
         el("td", {}, t.date),
         el("td", {}, customer ? customer.name : "(deleted)"),
         el("td", {}, project ? project.name : "(deleted)"),
+        el("td", {}, t.category || ""),
         el("td", {}, t.description || ""),
         el("td", {}, t.hours.toFixed(2)),
         el("td", {}, statusBadge),
@@ -150,7 +162,7 @@ function renderLog(customers, presetCustomerId) {
 
       if (t.status === "unbilled") {
         const editBtn = el("button", {}, "Edit");
-        editBtn.onclick = () => openEditModal(t, renderTable);
+        editBtn.onclick = () => openEditModal(t, categories, renderTable);
         const deleteBtn = el("button", { class: "danger" }, "Delete");
         deleteBtn.onclick = async () => {
           const ok = await confirmDialog("Delete this time entry?");
@@ -177,15 +189,17 @@ function renderLog(customers, presetCustomerId) {
   return { card, refresh: renderTable };
 }
 
-function openEditModal(entry, onSaved) {
+function openEditModal(entry, categories, onSaved) {
   openModal(() => {
     const wrap = el("div");
     wrap.appendChild(el("h3", {}, "Edit time entry"));
     const dateInput = el("input", { type: "date", value: entry.date });
     const hoursInput = el("input", { type: "number", step: "0.25", min: "0", value: entry.hours });
     const descInput = el("input", { value: entry.description });
+    const catSelect = categorySelect(categories, entry.category || "");
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Date"), dateInput]));
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Hours"), hoursInput]));
+    wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Category"), catSelect]));
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Description"), descInput]));
 
     const actions = el("div", { class: "actions" });
@@ -196,7 +210,7 @@ function openEditModal(entry, onSaved) {
       const hours = parseFloat(hoursInput.value);
       if (!hours || hours <= 0) { showToast("Enter hours greater than 0", { error: true }); return; }
       try {
-        await updateTimeEntry(entry.id, { date: dateInput.value, hours, description: descInput.value.trim() });
+        await updateTimeEntry(entry.id, { date: dateInput.value, hours, description: descInput.value.trim(), category: catSelect.value });
         closeModal();
         onSaved();
       } catch (err) {

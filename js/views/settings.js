@@ -90,4 +90,73 @@ export async function render(container) {
   };
   billingCard.appendChild(el("div", { class: "actions" }, saveBtn));
   container.appendChild(billingCard);
+
+  container.appendChild(renderWorkCategories(settings));
+}
+
+function renderWorkCategories(settings) {
+  const card = el("div", { class: "card" }, [
+    el("h2", {}, "Work categories"),
+    el("p", { class: "text-muted" }, "Tag time entries with a category (e.g. Development, Support) to group invoice line items by category by default."),
+  ]);
+
+  const listSlot = el("div");
+  card.appendChild(listSlot);
+
+  function renderList() {
+    listSlot.innerHTML = "";
+    const categories = settings.workCategories || [];
+    if (categories.length === 0) {
+      listSlot.appendChild(el("p", { class: "empty-state" }, "No categories yet."));
+      return;
+    }
+    const wrap = el("div", { class: "table-wrap" });
+    const table = el("table", {}, [el("thead", {}, el("tr", {}, [el("th", {}, "Category"), el("th", {}, "")]))]);
+    const tbody = el("tbody");
+    for (const cat of categories) {
+      const removeBtn = el("button", { class: "danger" }, "Remove");
+      removeBtn.onclick = async () => {
+        try {
+          settings.workCategories = categories.filter((c) => c !== cat);
+          await updateSettings({ workCategories: settings.workCategories });
+          renderList();
+        } catch (err) {
+          handleStoreError(err);
+        }
+      };
+      tbody.appendChild(el("tr", {}, [el("td", {}, cat), el("td", { class: "actions" }, removeBtn)]));
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    listSlot.appendChild(wrap);
+  }
+
+  const newCatInput = el("input", { placeholder: "New category name" });
+  const addBtn = el("button", { class: "primary" }, "Add category");
+  addBtn.onclick = async () => {
+    const name = newCatInput.value.trim();
+    if (!name) { showToast("Enter a category name", { error: true }); return; }
+    const categories = settings.workCategories || [];
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      showToast("That category already exists", { error: true });
+      return;
+    }
+    try {
+      settings.workCategories = [...categories, name];
+      await updateSettings({ workCategories: settings.workCategories });
+      newCatInput.value = "";
+      renderList();
+    } catch (err) {
+      handleStoreError(err);
+    }
+  };
+  card.appendChild(
+    el("div", { class: "field-row" }, [
+      el("div", { class: "field" }, newCatInput),
+      el("div", { class: "field", style: "flex:0" }, addBtn),
+    ])
+  );
+
+  renderList();
+  return card;
 }

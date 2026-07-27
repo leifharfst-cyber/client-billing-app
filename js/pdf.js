@@ -1,7 +1,7 @@
 import { getSettings } from "./store.js";
-import { formatMoney } from "./ids.js";
+import { formatMoney, groupLineItemsByCategory } from "./ids.js";
 
-export function downloadInvoicePdf(invoice) {
+export function downloadInvoicePdf(invoice, { expanded = false } = {}) {
   const settings = getSettings();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: "pt" });
@@ -68,26 +68,37 @@ export function downloadInvoicePdf(invoice) {
   doc.setTextColor(90);
   (invoice.customerAddress || "").split("\n").filter(Boolean).forEach((line, i) => doc.text(line, marginX, y + 14 + i * 12));
 
-  const rows = invoice.lineItems.map((li) => [
-    li.date,
-    li.projectName,
-    li.description || "",
-    li.hours.toFixed(2),
-    formatMoney(li.rate, invoice.currency),
-    formatMoney(li.amount, invoice.currency),
-  ]);
+  let head, rows, columnStyles;
+  if (expanded) {
+    head = ["Date", "Project", "Category", "Description", "Hours", "Rate", "Amount"];
+    rows = invoice.lineItems.map((li) => [
+      li.date,
+      li.projectName,
+      li.category || "",
+      li.description || "",
+      li.hours.toFixed(2),
+      formatMoney(li.rate, invoice.currency),
+      formatMoney(li.amount, invoice.currency),
+    ]);
+    columnStyles = { 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" } };
+  } else {
+    head = ["Category", "Hours", "Rate", "Amount"];
+    rows = groupLineItemsByCategory(invoice.lineItems).map((row) => [
+      row.category,
+      row.hours.toFixed(2),
+      formatMoney(invoice.hourlyRate, invoice.currency),
+      formatMoney(row.amount, invoice.currency),
+    ]);
+    columnStyles = { 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" } };
+  }
 
   doc.autoTable({
     startY: 220,
     margin: { left: marginX, right: marginX },
-    head: [["Date", "Project", "Description", "Hours", "Rate", "Amount"]],
+    head: [head],
     body: rows,
     headStyles: { fillColor: [37, 99, 235] },
-    columnStyles: {
-      3: { halign: "right" },
-      4: { halign: "right" },
-      5: { halign: "right" },
-    },
+    columnStyles,
     styles: { fontSize: 9 },
   });
 

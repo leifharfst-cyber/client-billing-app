@@ -54,7 +54,7 @@ export async function render(container, params) {
     const wrap = el("div", { class: "table-wrap" });
     const table = el("table", {}, [
       el("thead", {}, el("tr", {}, [
-        el("th", {}, selectAll), el("th", {}, "Date"), el("th", {}, "Project"), el("th", {}, "Description"), el("th", {}, "Hours"),
+        el("th", {}, selectAll), el("th", {}, "Date"), el("th", {}, "Project"), el("th", {}, "Category"), el("th", {}, "Description"), el("th", {}, "Hours"),
       ])),
     ]);
     const tbody = el("tbody");
@@ -67,6 +67,7 @@ export async function render(container, params) {
           el("td", {}, cb),
           el("td", {}, t.date),
           el("td", {}, project ? project.name : "(deleted)"),
+          el("td", {}, t.category || ""),
           el("td", {}, t.description || ""),
           el("td", {}, t.hours.toFixed(2)),
         ])
@@ -78,10 +79,14 @@ export async function render(container, params) {
     pickerCard.appendChild(totalLine);
     bodySlot.appendChild(pickerCard);
 
+    const paymentTermsDays = customer.paymentTermsDays ?? settings.defaultPaymentTermsDays ?? 30;
     const datesCard = el("div", { class: "card" }, [el("h3", {}, "Invoice details")]);
+    if (customer.paymentTermsDays != null) {
+      datesCard.appendChild(el("p", { class: "text-muted" }, `Using this customer's payment terms override: ${paymentTermsDays} days.`));
+    }
     const issueInput = el("input", { type: "date", value: todayStr() });
-    const dueInput = el("input", { type: "date", value: addDays(todayStr(), settings.defaultPaymentTermsDays || 30) });
-    issueInput.onchange = () => { dueInput.value = addDays(issueInput.value, settings.defaultPaymentTermsDays || 30); };
+    const dueInput = el("input", { type: "date", value: addDays(todayStr(), paymentTermsDays) });
+    issueInput.onchange = () => { dueInput.value = addDays(issueInput.value, paymentTermsDays); };
     const notesInput = el("textarea", { rows: "2" });
     datesCard.appendChild(
       el("div", { class: "field-row" }, [

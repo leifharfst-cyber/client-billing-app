@@ -22,6 +22,7 @@ function defaultData(key) {
       defaultPaymentTermsDays: 30,
       invoiceNumberPrefix: "INV-",
       nextInvoiceSequence: 1,
+      workCategories: [],
       updatedAt: nowIso(),
     };
   }
@@ -98,6 +99,7 @@ export async function addCustomer(fields) {
     address: fields.address || "",
     hourlyRate: Number(fields.hourlyRate) || 0,
     currency: fields.currency || cache.settings.data.defaultCurrency || "USD",
+    paymentTermsDays: fields.paymentTermsDays === "" || fields.paymentTermsDays == null ? null : Number(fields.paymentTermsDays),
     notes: fields.notes || "",
     archived: false,
     createdAt: nowIso(),
@@ -111,6 +113,9 @@ export async function addCustomer(fields) {
 export async function updateCustomer(id, fields) {
   const c = getCustomer(id);
   if (!c) throw new Error("Customer not found");
+  if ("paymentTermsDays" in fields) {
+    fields = { ...fields, paymentTermsDays: fields.paymentTermsDays === "" || fields.paymentTermsDays == null ? null : Number(fields.paymentTermsDays) };
+  }
   Object.assign(c, fields, { updatedAt: nowIso() });
   await persist("customers");
   return c;
@@ -200,6 +205,7 @@ export async function addTimeEntry(fields) {
     date: fields.date,
     hours: Number(fields.hours) || 0,
     description: fields.description || "",
+    category: fields.category || "",
     status: "unbilled",
     invoiceId: null,
     createdAt: nowIso(),
@@ -278,6 +284,7 @@ export async function generateInvoice({ customerId, timeEntryIds, issueDate, due
       projectId: t.projectId,
       projectName: project ? project.name : "(deleted project)",
       description: t.description,
+      category: t.category || "",
       hours: t.hours,
       rate,
       amount,
