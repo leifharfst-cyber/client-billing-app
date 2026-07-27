@@ -1,5 +1,4 @@
 import { getSettings, updateSettings } from "../store.js";
-import { signOut } from "../auth.js";
 import { el, showToast, handleStoreError } from "../ui.js";
 
 const CURRENCIES = ["USD", "CAD", "EUR", "GBP", "AUD", "NZD"];
@@ -91,10 +90,4 @@ export async function render(container) {
   };
   billingCard.appendChild(el("div", { class: "actions" }, saveBtn));
   container.appendChild(billingCard);
-
-  const accountCard = el("div", { class: "card" });
-  const signOutBtn = el("button", {}, "Sign out");
-  signOutBtn.onclick = () => signOut();
-  accountCard.appendChild(signOutBtn);
-  container.appendChild(accountCard);
 }

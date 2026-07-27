@@ -1,4 +1,4 @@
-import { ConflictError } from "./graph.js";
+import { ConflictError } from "./localstore.js";
 
 export function showToast(message, { error = false } = {}) {
   const container = document.getElementById("toast-container");

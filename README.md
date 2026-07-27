@@ -1,111 +1,63 @@
 # Client Billing App
 
-A static web app for tracking customers, projects, time entries, and invoices.
-No backend, no database — all data lives as JSON files in your own OneDrive,
-read and written directly from the browser via the Microsoft Graph API. The
-app itself is hosted for free on GitHub Pages and works identically on a
-laptop browser or an iPhone (add it to your home screen for an app-like
-icon).
+A local web app for tracking customers, projects, time entries, and
+invoices. No account, no sign-in, no cloud hosting. Your data lives as plain
+JSON files in a `data/` folder right next to this app — you own it outright.
 
-## One-time setup
+## Running it
 
-You only need to do this once. It's two parts: put the code somewhere the
-internet can reach (GitHub Pages), then register the app with Microsoft so it
-can sign in and reach your OneDrive (Azure AD / Entra ID app registration).
+Double-click **`start.bat`**. It starts a small local server and opens the
+app in your browser at `http://localhost:8787/`. Leave that console window
+open while you use the app; closing it (or Ctrl+C) stops the server.
 
-### 1. Push this folder to a GitHub repo and enable Pages
+Requires Python (already installed on this computer). If you move this
+folder to another computer, that computer needs Python installed too —
+[python.org](https://python.org) or `winget install Python.Python.3.13` on
+Windows.
 
-1. Create a new **public** repository on GitHub (any name, e.g.
-   `client-billing-app`). It must be public — GitHub Pages on a private repo
-   requires a paid plan, and there's nothing sensitive in this repo (your
-   actual business data lives in OneDrive, never here).
-2. From this folder, initialize git and push:
-   ```
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<repo-name>.git
-   git push -u origin main
-   ```
-3. In the repo on GitHub: **Settings → Pages → Source → Deploy from a
-   branch → `main` / `/ (root)`**. Save.
-4. GitHub will show you the published URL, something like:
-   `https://<your-username>.github.io/<repo-name>/`
-   Write this down — you need the **exact** URL (including the trailing
-   slash) for the next part.
+> The app has to be opened through `start.bat`, not by double-clicking
+> `index.html` directly — browsers block the kind of local file access this
+> app needs unless the page is served over `http://`, which is exactly what
+> `start.bat` sets up for you.
 
-### 2. Register the app in Azure AD (so it can sign in to your Microsoft account)
+## Where your data lives
 
-1. Go to [portal.azure.com](https://portal.azure.com) and sign in with the
-   Microsoft account whose OneDrive you want the app to use.
-2. Search for **"App registrations"** → **New registration**.
-3. Fill in:
-   - **Name**: `Client Billing App` (or anything you like)
-   - **Supported account types**: **"Personal Microsoft accounts only"**
-   - **Redirect URI**: platform = **Single-page application (SPA)**, value =
-     your GitHub Pages URL from step 1.4 above (exact match, trailing slash
-     included)
-4. Click **Register**.
-5. On the app's **Overview** page, copy the **Application (client) ID**.
-6. Go to **API permissions → Add a permission → Microsoft Graph → Delegated
-   permissions**, and add:
-   - `Files.ReadWrite`
-   - `offline_access`
-   - `User.Read` (usually already present by default)
+Everything is in `data/` inside this folder: `customers.json`,
+`projects.json`, `time-entries.json`, `invoices.json`, `settings.json`.
+That's the entire database — back it up by copying that folder, inspect it
+in any text editor, whatever you like.
 
-No client secret is needed or created — this is a public client (SPA) app.
+## Using it from more than one computer
 
-### 3. Plug the Client ID into the app
+Move (or copy) this whole folder — app files and `data/` together — into a
+folder that OneDrive syncs. On each computer you want to use it from, make
+sure Python is installed, then run `start.bat` from that computer.
 
-Open [js/config.js](js/config.js) and replace:
-```js
-clientId: "REPLACE_WITH_CLIENT_ID",
+A couple of things worth knowing:
+- Only run `start.bat` on **one computer at a time**. OneDrive syncs files
+  in the background, not instantly, so if two computers write to the data
+  files at the same moment you can get a conflict. The app already guards
+  against silently losing data — if a file changed on disk since you loaded
+  it (e.g. it just synced in from another computer), it'll prompt you to
+  reload instead of overwriting.
+- Give OneDrive a few seconds to finish syncing after you close the app on
+  one computer before opening it on another.
+
+## Local network / phone access (not set up, but possible later)
+
+The server currently only listens on `127.0.0.1` (this computer only) by
+design, since anyone who can reach it could read/write your data. If you
+ever want to reach it from your phone or another device on your home
+network, that needs a different setup (binding to your LAN address, plus
+some way to make it reachable when you're not home) — ask and we can revisit
+it.
+
+## Project layout
+
 ```
-with the Application (client) ID you copied. Commit and push:
+client-billing-app/
+├── start.bat          # double-click this to run the app
+├── serve.py            # local server: serves the app + reads/writes data/*.json
+├── data/                # created on first run — your actual data
+├── index.html, css/, js/, lib/   # the app itself
 ```
-git add js/config.js
-git commit -m "Add Azure AD client ID"
-git push
-```
-
-### 4. Try it out
-
-Visit your GitHub Pages URL in a browser and sign in. The app will create a
-`ClientBillingApp` folder under `Apps/` in your OneDrive the first time you
-sign in, with 5 JSON files inside it — that's your entire database, browsable
-normally in OneDrive.
-
-### 5. Add it to your iPhone home screen
-
-Open the same URL in Safari on your iPhone → tap the Share icon → **Add to
-Home Screen**. It'll launch full-screen, without Safari's address bar, like a
-normal app.
-
-## If you ever change the hosting URL
-
-The redirect URI in the Azure app registration (App registrations → your app
-→ Authentication) and `redirectUri` behavior in `js/config.js` must always
-match where the app is actually hosted. If you move to a custom domain later,
-update the Azure redirect URI to match.
-
-## Local development
-
-To preview changes locally before pushing, serve the folder with any static
-file server, e.g.:
-```
-python -m http.server 8080
-```
-then open `http://localhost:8080/`. Sign-in won't work locally unless you
-also add `http://localhost:8080/` as an additional SPA redirect URI in the
-Azure app registration — everything else (browsing, forms, PDF export) can be
-exercised without signing in by temporarily stubbing data, but the intended
-workflow is to develop against the deployed GitHub Pages URL.
-
-## Data model
-
-Five JSON files under `Apps/ClientBillingApp/data/` in your OneDrive:
-`customers.json`, `projects.json`, `time-entries.json`, `invoices.json`,
-`settings.json`. Each write uses OneDrive's ETag mechanism to detect if the
-file changed on another device since you last loaded it — if so, you'll be
-prompted to reload rather than risk overwriting something.

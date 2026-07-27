@@ -1,4 +1,4 @@
-import { readJsonFile, writeJsonFile, ConflictError } from "./graph.js";
+import { readJsonFile, writeJsonFile, ConflictError } from "./localstore.js";
 import { newId, nowIso, daysBetween, nextInvoiceNumber } from "./ids.js";
 
 const FILES = {
