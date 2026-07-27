@@ -4,7 +4,7 @@ import {
   getSettings,
 } from "../store.js";
 import { navigate } from "../router.js";
-import { el, showToast, handleStoreError, confirmDialog } from "../ui.js";
+import { el, showToast, handleStoreError, confirmDialog, openModal, closeModal } from "../ui.js";
 
 function field(label, inputEl) {
   return el("div", { class: "field" }, [el("label", {}, label), inputEl]);
@@ -163,6 +163,8 @@ function renderProjects(container, customer) {
     ]);
     const tbody = el("tbody");
     for (const p of projects) {
+      const editBtn = el("button", {}, "Edit");
+      editBtn.onclick = () => openEditProjectModal(p, renderList);
       const archiveBtn = el("button", {}, p.archived ? "Unarchive" : "Archive");
       archiveBtn.onclick = async () => {
         try { await setProjectArchived(p.id, !p.archived); renderList(); }
@@ -179,7 +181,7 @@ function renderProjects(container, customer) {
         el("tr", { class: p.archived ? "archived" : "" }, [
           el("td", {}, p.name),
           el("td", {}, p.description || ""),
-          el("td", { class: "actions" }, [archiveBtn, deleteBtn]),
+          el("td", { class: "actions" }, [editBtn, archiveBtn, deleteBtn]),
         ])
       );
     }
@@ -190,4 +192,34 @@ function renderProjects(container, customer) {
 
   renderList();
   container.appendChild(card);
+}
+
+function openEditProjectModal(project, onSaved) {
+  openModal(() => {
+    const wrap = el("div");
+    wrap.appendChild(el("h3", {}, "Edit project"));
+    const nameInput = el("input", { value: project.name });
+    const descInput = el("input", { value: project.description || "" });
+    wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Name"), nameInput]));
+    wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Description"), descInput]));
+
+    const actions = el("div", { class: "actions" });
+    const cancelBtn = el("button", {}, "Cancel");
+    cancelBtn.onclick = () => closeModal();
+    const saveBtn = el("button", { class: "primary" }, "Save");
+    saveBtn.onclick = async () => {
+      if (!nameInput.value.trim()) { showToast("Project name is required", { error: true }); return; }
+      try {
+        await updateProject(project.id, { name: nameInput.value.trim(), description: descInput.value.trim() });
+        closeModal();
+        onSaved();
+      } catch (err) {
+        handleStoreError(err);
+      }
+    };
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+    wrap.appendChild(actions);
+    return wrap;
+  });
 }
