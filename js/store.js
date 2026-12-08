@@ -1,5 +1,5 @@
-import { readJsonFile, writeJsonFile, ConflictError } from "./localstore.js";
-import { newId, nowIso, daysBetween, nextInvoiceNumber } from "./ids.js";
+import { readJsonFile, writeJsonFile, ConflictError } from "./storage.js";
+import { newId, nowIso, daysBetween, nextInvoiceNumber, effectiveRate } from "./ids.js";
 
 const FILES = {
   customers: "customers.json",
@@ -43,7 +43,8 @@ export function getLastSyncedAt() {
 }
 
 export async function loadAll() {
-  for (const key of Object.keys(FILES)) {
+  // Fetch all files in parallel — matters on a phone over OneDrive.
+  await Promise.all(Object.keys(FILES).map(async (key) => {
     const { data, etag } = await readJsonFile(FILES[key]);
     if (data === null) {
       const initial = defaultData(key);
@@ -52,7 +53,7 @@ export async function loadAll() {
     } else {
       cache[key] = { data, etag };
     }
-  }
+  }));
   loaded = true;
   lastSyncedAt = new Date();
 }
@@ -142,6 +143,11 @@ export function getProjectsForCustomer(customerId, { includeArchived = false } =
   return includeArchived ? items : items.filter((p) => !p.archived);
 }
 
+export function getAllProjects({ includeArchived = false } = {}) {
+  const items = cache.projects.data.items;
+  return includeArchived ? items : items.filter((p) => !p.archived);
+}
+
 export function getProject(id) {
   return cache.projects.data.items.find((p) => p.id === id) || null;
 }
@@ -198,6 +204,7 @@ export function getTimeEntry(id) {
 }
 
 export async function addTimeEntry(fields) {
+  const customer = getCustomer(fields.customerId);
   const entry = {
     id: newId(),
     customerId: fields.customerId,
@@ -206,6 +213,8 @@ export async function addTimeEntry(fields) {
     hours: Number(fields.hours) || 0,
     description: fields.description || "",
     category: fields.category || "",
+    rate: fields.rate === "" || fields.rate == null ? (customer ? customer.hourlyRate || 0 : 0) : Number(fields.rate),
+    billable: fields.billable !== false,
     status: "unbilled",
     invoiceId: null,
     createdAt: nowIso(),
@@ -221,6 +230,9 @@ export async function updateTimeEntry(id, fields) {
   if (!t) throw new Error("Time entry not found");
   if (t.status === "billed") {
     throw new Error("Can't edit a time entry that's already been billed.");
+  }
+  if ("rate" in fields) {
+    fields = { ...fields, rate: fields.rate === "" || fields.rate == null ? 0 : Number(fields.rate) };
   }
   Object.assign(t, fields, { updatedAt: nowIso() });
   await persist("timeEntries");
@@ -273,10 +285,13 @@ export async function generateInvoice({ customerId, timeEntryIds, issueDate, due
 
   const entries = timeEntryIds.map((id) => getTimeEntry(id)).filter(Boolean);
   if (entries.length === 0) throw new Error("No time entries selected");
+  if (entries.some((t) => t.billable === false)) {
+    throw new Error("Can't invoice a time entry marked non-billable.");
+  }
 
-  const rate = customer.hourlyRate || 0;
   const lineItems = entries.map((t) => {
     const project = getProject(t.projectId);
+    const rate = effectiveRate(t, customer);
     const amount = Math.round(t.hours * rate * 100) / 100;
     return {
       timeEntryId: t.id,
@@ -291,6 +306,7 @@ export async function generateInvoice({ customerId, timeEntryIds, issueDate, due
     };
   });
   const subtotal = Math.round(lineItems.reduce((sum, li) => sum + li.amount, 0) * 100) / 100;
+  const totalHours = lineItems.reduce((sum, li) => sum + li.hours, 0);
 
   const invoice = {
     id: newId(),
@@ -302,7 +318,9 @@ export async function generateInvoice({ customerId, timeEntryIds, issueDate, due
     issueDate,
     dueDate,
     paidDate: null,
-    hourlyRate: rate,
+    // Blended rate across all line items — line items themselves each carry
+    // their own rate; this is only a headline figure for display.
+    hourlyRate: totalHours > 0 ? Math.round((subtotal / totalHours) * 100) / 100 : customer.hourlyRate || 0,
     currency: customer.currency || cache.settings.data.defaultCurrency || "USD",
     lineItems,
     subtotal,
@@ -373,18 +391,56 @@ export async function updateInvoiceNotes(id, notes) {
   return inv;
 }
 
+export async function updateInvoiceHeader(id, { invoiceNumber, issueDate, dueDate }) {
+  const inv = getInvoice(id);
+  if (!inv) throw new Error("Invoice not found");
+  if (!invoiceNumber || !invoiceNumber.trim()) throw new Error("Invoice number is required");
+  if (!issueDate || !dueDate) throw new Error("Issue date and due date are required");
+  inv.invoiceNumber = invoiceNumber.trim();
+  inv.issueDate = issueDate;
+  inv.dueDate = dueDate;
+  inv.updatedAt = nowIso();
+  await persist("invoices");
+  return inv;
+}
+
+// Deletes an invoice and frees up its time entries so they go back to
+// "unbilled" (available to include on a future invoice) instead of being
+// stuck permanently marked billed against an invoice that no longer exists.
+// Two independent ETag-guarded writes, same non-atomic caveat as
+// generateInvoice(). Entries are found by invoiceId rather than via the
+// invoice's own lineItems, and the invoice-removal step is skipped if it's
+// already gone — so calling this again after a partial failure (invoice
+// removed, entries not yet unbilled) finishes the job instead of erroring.
+export async function deleteInvoice(id) {
+  if (getInvoice(id)) {
+    cache.invoices.data.items = cache.invoices.data.items.filter((x) => x.id !== id);
+    await persist("invoices");
+  }
+
+  const orphaned = cache.timeEntries.data.items.filter((t) => t.invoiceId === id && t.status === "billed");
+  if (orphaned.length > 0) {
+    for (const t of orphaned) {
+      t.status = "unbilled";
+      t.invoiceId = null;
+      t.updatedAt = nowIso();
+    }
+    await persist("timeEntries");
+  }
+}
+
 // ---------- Dashboard selectors ----------
 
 export function getTotalUnbilledHours() {
   return cache.timeEntries.data.items
-    .filter((t) => t.status === "unbilled")
+    .filter((t) => t.status === "unbilled" && t.billable !== false)
     .reduce((sum, t) => sum + t.hours, 0);
 }
 
 export function getUnbilledHoursByCustomer() {
   const byCustomer = new Map();
   for (const t of cache.timeEntries.data.items) {
-    if (t.status !== "unbilled") continue;
+    if (t.status !== "unbilled" || t.billable === false) continue;
     byCustomer.set(t.customerId, (byCustomer.get(t.customerId) || 0) + t.hours);
   }
   return [...byCustomer.entries()]

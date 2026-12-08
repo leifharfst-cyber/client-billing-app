@@ -3,13 +3,7 @@
 // modification time instead of a cloud ETag — this keeps store.js (and its
 // conflict-dialog UX) unchanged.
 
-export class ConflictError extends Error {
-  constructor(filename) {
-    super(`"${filename}" was changed elsewhere (maybe from another computer via OneDrive) since it was last loaded.`);
-    this.name = "ConflictError";
-    this.filename = filename;
-  }
-}
+import { ConflictError } from "./conflict.js";
 
 // Reads a JSON data file. Returns { data: null, etag: null } if the file
 // doesn't exist yet (first run) rather than throwing.

@@ -19,6 +19,14 @@ import socketserver
 import sys
 import webbrowser
 
+# When launched via pythonw.exe (no console attached, e.g. from the silent
+# app launcher) stdout/stderr are None, which would crash print()/log calls
+# mid-request. Redirect them somewhere harmless so logging is a no-op instead.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+
 HOST = "127.0.0.1"
 PORT = 8787
 
@@ -115,7 +123,8 @@ def main():
     print(f"Client Billing app running at {url}")
     print(f"Data folder: {DATA_DIR}")
     print("Close this window (or Ctrl+C) to stop the app.")
-    webbrowser.open(url)
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(url)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

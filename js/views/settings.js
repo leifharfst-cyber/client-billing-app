@@ -1,5 +1,6 @@
 import { getSettings, updateSettings } from "../store.js";
 import { el, showToast, handleStoreError } from "../ui.js";
+import { downloadDataBackup } from "../backupExport.js";
 
 const CURRENCIES = ["USD", "CAD", "EUR", "GBP", "AUD", "NZD"];
 const MAX_LOGO_BYTES = 200 * 1024;
@@ -92,6 +93,29 @@ export async function render(container) {
   container.appendChild(billingCard);
 
   container.appendChild(renderWorkCategories(settings));
+  container.appendChild(renderDataBackup());
+}
+
+function renderDataBackup() {
+  const card = el("div", { class: "card" }, [
+    el("h2", {}, "Data backup"),
+    el("p", { class: "text-muted" },
+      "Exports every customer, project, time entry, invoice (and its line items), and your settings into one spreadsheet — one tab per type. Good for a periodic backup in a format you can open without this app, separate from the data/ folder itself."),
+  ]);
+  const exportBtn = el("button", { class: "primary" }, "Export to spreadsheet (.xlsx)");
+  exportBtn.onclick = () => {
+    exportBtn.disabled = true;
+    try {
+      downloadDataBackup();
+      showToast("Backup downloaded");
+    } catch (err) {
+      showToast(err.message || String(err), { error: true });
+    } finally {
+      exportBtn.disabled = false;
+    }
+  };
+  card.appendChild(el("div", { class: "actions" }, exportBtn));
+  return card;
 }
 
 function renderWorkCategories(settings) {

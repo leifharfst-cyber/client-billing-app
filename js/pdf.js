@@ -86,7 +86,7 @@ export function downloadInvoicePdf(invoice, { expanded = false } = {}) {
     rows = groupLineItemsByCategory(invoice.lineItems).map((row) => [
       row.category,
       row.hours.toFixed(2),
-      formatMoney(invoice.hourlyRate, invoice.currency),
+      formatMoney(row.rate, invoice.currency),
       formatMoney(row.amount, invoice.currency),
     ]);
     columnStyles = { 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" } };

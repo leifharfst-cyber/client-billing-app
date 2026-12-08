@@ -1,5 +1,5 @@
 import { getCustomers, getProjectsForCustomer, getTimeEntries, addTimeEntry, updateTimeEntry, deleteTimeEntry, getCustomer, getProject, getSettings } from "../store.js";
-import { todayStr } from "../ids.js";
+import { todayStr, formatMoney, effectiveRate } from "../ids.js";
 import { el, showToast, handleStoreError, confirmDialog, openModal, closeModal } from "../ui.js";
 
 export async function render(container, params) {
@@ -37,8 +37,11 @@ function renderQuickAdd(customers, categories, presetCustomerId, onAdded) {
   const projectSelect = el("select", { disabled: true }, [el("option", { value: "" }, "Select customer first")]);
   const dateInput = el("input", { type: "date", value: todayStr() });
   const hoursInput = el("input", { type: "number", step: "0.25", min: "0", placeholder: "Hours" });
+  const rateInput = el("input", { type: "number", step: "0.01", min: "0", placeholder: "Rate" });
   const descInput = el("input", { placeholder: "What did you work on?" });
   const catSelect = categorySelect(categories);
+  const billableCheckbox = el("input", { type: "checkbox" });
+  billableCheckbox.checked = true;
 
   function refreshProjects(customerId) {
     projectSelect.innerHTML = "";
@@ -58,11 +61,20 @@ function renderQuickAdd(customers, categories, presetCustomerId, onAdded) {
     for (const p of projects) projectSelect.appendChild(el("option", { value: p.id }, p.name));
   }
 
-  customerSelect.onchange = () => refreshProjects(customerSelect.value);
+  function defaultRateFor(customerId) {
+    const c = getCustomer(customerId);
+    rateInput.value = c && c.hourlyRate ? c.hourlyRate : "";
+  }
+
+  customerSelect.onchange = () => {
+    refreshProjects(customerSelect.value);
+    defaultRateFor(customerSelect.value);
+  };
   if (presetCustomerId) {
     customerSelect.value = presetCustomerId;
   }
   refreshProjects(customerSelect.value);
+  defaultRateFor(customerSelect.value);
 
   const saveBtn = el("button", { class: "primary" }, "Add entry");
   saveBtn.onclick = async () => {
@@ -75,7 +87,11 @@ function renderQuickAdd(customers, categories, presetCustomerId, onAdded) {
 
     saveBtn.disabled = true;
     try {
-      await addTimeEntry({ customerId, projectId, date: dateInput.value, hours, description: descInput.value.trim(), category: catSelect.value });
+      await addTimeEntry({
+        customerId, projectId, date: dateInput.value, hours,
+        description: descInput.value.trim(), category: catSelect.value,
+        rate: rateInput.value, billable: billableCheckbox.checked,
+      });
       showToast("Time logged");
       hoursInput.value = "";
       descInput.value = "";
@@ -94,7 +110,11 @@ function renderQuickAdd(customers, categories, presetCustomerId, onAdded) {
       el("div", { class: "field" }, [el("label", {}, "Project"), projectSelect]),
       el("div", { class: "field" }, [el("label", {}, "Date"), dateInput]),
       el("div", { class: "field" }, [el("label", {}, "Hours"), hoursInput]),
+      el("div", { class: "field" }, [el("label", {}, "Rate"), rateInput]),
       el("div", { class: "field" }, [el("label", {}, "Category"), catSelect]),
+      el("div", { class: "field", style: "flex:0;display:flex;align-items:flex-end;padding-bottom:0.5rem" }, [
+        el("label", { style: "display:flex;align-items:center;gap:0.4rem;white-space:nowrap" }, [billableCheckbox, "Billable"]),
+      ]),
     ])
   );
   card.appendChild(el("div", { class: "field" }, [el("label", {}, "Description"), descInput]));
@@ -141,7 +161,8 @@ function renderLog(customers, categories, presetCustomerId) {
     const table = el("table", {}, [
       el("thead", {}, el("tr", {}, [
         el("th", {}, "Date"), el("th", {}, "Customer"), el("th", {}, "Project"), el("th", {}, "Category"),
-        el("th", {}, "Description"), el("th", {}, "Hours"), el("th", {}, "Status"), el("th", {}, ""),
+        el("th", {}, "Description"), el("th", {}, "Hours"), el("th", {}, "Rate"), el("th", {}, "Billable"),
+        el("th", {}, "Status"), el("th", {}, ""),
       ])),
     ]);
     const tbody = el("tbody");
@@ -149,6 +170,7 @@ function renderLog(customers, categories, presetCustomerId) {
       const customer = getCustomer(t.customerId);
       const project = getProject(t.projectId);
       const statusBadge = el("span", { class: `badge ${t.status}` }, t.status);
+      const billableBadge = el("span", { class: `badge ${t.billable === false ? "unpaid" : "paid"}` }, t.billable === false ? "No" : "Yes");
 
       const cells = [
         el("td", {}, t.date),
@@ -157,6 +179,8 @@ function renderLog(customers, categories, presetCustomerId) {
         el("td", {}, t.category || ""),
         el("td", {}, t.description || ""),
         el("td", {}, t.hours.toFixed(2)),
+        el("td", {}, formatMoney(effectiveRate(t, customer), customer ? customer.currency : undefined)),
+        el("td", {}, billableBadge),
         el("td", {}, statusBadge),
       ];
 
@@ -191,16 +215,24 @@ function renderLog(customers, categories, presetCustomerId) {
 
 function openEditModal(entry, categories, onSaved) {
   openModal(() => {
+    const customer = getCustomer(entry.customerId);
     const wrap = el("div");
     wrap.appendChild(el("h3", {}, "Edit time entry"));
     const dateInput = el("input", { type: "date", value: entry.date });
     const hoursInput = el("input", { type: "number", step: "0.25", min: "0", value: entry.hours });
+    const rateInput = el("input", { type: "number", step: "0.01", min: "0", value: effectiveRate(entry, customer) });
     const descInput = el("input", { value: entry.description });
     const catSelect = categorySelect(categories, entry.category || "");
+    const billableCheckbox = el("input", { type: "checkbox" });
+    billableCheckbox.checked = entry.billable !== false;
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Date"), dateInput]));
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Hours"), hoursInput]));
+    wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Rate"), rateInput]));
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Category"), catSelect]));
     wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Description"), descInput]));
+    wrap.appendChild(el("div", { class: "field" }, [
+      el("label", { style: "display:flex;align-items:center;gap:0.4rem" }, [billableCheckbox, "Billable"]),
+    ]));
 
     const actions = el("div", { class: "actions" });
     const cancelBtn = el("button", {}, "Cancel");
@@ -210,7 +242,10 @@ function openEditModal(entry, categories, onSaved) {
       const hours = parseFloat(hoursInput.value);
       if (!hours || hours <= 0) { showToast("Enter hours greater than 0", { error: true }); return; }
       try {
-        await updateTimeEntry(entry.id, { date: dateInput.value, hours, description: descInput.value.trim(), category: catSelect.value });
+        await updateTimeEntry(entry.id, {
+          date: dateInput.value, hours, description: descInput.value.trim(), category: catSelect.value,
+          rate: rateInput.value, billable: billableCheckbox.checked,
+        });
         closeModal();
         onSaved();
       } catch (err) {

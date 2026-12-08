@@ -1,6 +1,7 @@
-import { getInvoice, getCustomer, setInvoicePaid, updateInvoiceNotes, getTimeEntry, retryFinalizeInvoice } from "../store.js";
+import { getInvoice, getCustomer, setInvoicePaid, updateInvoiceNotes, updateInvoiceHeader, deleteInvoice, getTimeEntry, retryFinalizeInvoice } from "../store.js";
 import { formatMoney, groupLineItemsByCategory } from "../ids.js";
-import { el, showToast, handleStoreError } from "../ui.js";
+import { el, showToast, handleStoreError, confirmDialog, openModal, closeModal } from "../ui.js";
+import { navigate } from "../router.js";
 import { downloadInvoicePdf } from "../pdf.js";
 
 export async function render(container, params) {
@@ -28,10 +29,27 @@ export async function render(container, params) {
 
   const customer = getCustomer(invoice.customerId);
 
+  const editBtn = el("button", {}, "Edit");
+  editBtn.onclick = () => openEditInvoiceModal(invoice, () => render(container, params));
+  const deleteBtn = el("button", { class: "danger" }, "Delete");
+  deleteBtn.onclick = async () => {
+    const ok = await confirmDialog(`Delete invoice ${invoice.invoiceNumber}? Its hours will go back to unbilled. This can't be undone.`);
+    if (!ok) return;
+    try {
+      await deleteInvoice(invoice.id);
+      showToast("Invoice deleted");
+      navigate("/invoices");
+    } catch (err) {
+      handleStoreError(err);
+    }
+  };
+
   const header = el("div", { class: "card" }, [
     el("div", { class: "actions", style: "align-items:center" }, [
       el("h2", { style: "margin-right:auto" }, invoice.invoiceNumber),
       el("span", { class: `badge ${invoice.status}` }, invoice.status),
+      editBtn,
+      deleteBtn,
     ]),
     el("p", {}, [
       el("strong", {}, invoice.customerName), el("br"),
@@ -93,7 +111,7 @@ export async function render(container, params) {
           el("tr", {}, [
             el("td", {}, row.category),
             el("td", {}, row.hours.toFixed(2)),
-            el("td", {}, formatMoney(invoice.hourlyRate, invoice.currency)),
+            el("td", {}, formatMoney(row.rate, invoice.currency)),
             el("td", { class: "text-right" }, formatMoney(row.amount, invoice.currency)),
           ])
         );
@@ -142,4 +160,41 @@ export async function render(container, params) {
   actionsCard.appendChild(el("div", { class: "field" }, [el("label", {}, "Notes"), notesInput]));
   actionsCard.appendChild(el("div", { class: "actions" }, saveNotesBtn));
   container.appendChild(actionsCard);
+}
+
+function openEditInvoiceModal(invoice, onSaved) {
+  openModal(() => {
+    const wrap = el("div");
+    wrap.appendChild(el("h3", {}, "Edit invoice"));
+    const numberInput = el("input", { value: invoice.invoiceNumber });
+    const issueInput = el("input", { type: "date", value: invoice.issueDate });
+    const dueInput = el("input", { type: "date", value: invoice.dueDate });
+    wrap.appendChild(el("div", { class: "field" }, [el("label", {}, "Invoice number"), numberInput]));
+    wrap.appendChild(el("div", { class: "field-row" }, [
+      el("div", { class: "field" }, [el("label", {}, "Issue date"), issueInput]),
+      el("div", { class: "field" }, [el("label", {}, "Due date"), dueInput]),
+    ]));
+
+    const actions = el("div", { class: "actions" });
+    const cancelBtn = el("button", {}, "Cancel");
+    cancelBtn.onclick = () => closeModal();
+    const saveBtn = el("button", { class: "primary" }, "Save");
+    saveBtn.onclick = async () => {
+      try {
+        await updateInvoiceHeader(invoice.id, {
+          invoiceNumber: numberInput.value,
+          issueDate: issueInput.value,
+          dueDate: dueInput.value,
+        });
+        closeModal();
+        onSaved();
+      } catch (err) {
+        handleStoreError(err);
+      }
+    };
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+    wrap.appendChild(actions);
+    return wrap;
+  });
 }

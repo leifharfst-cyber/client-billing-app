@@ -1,4 +1,4 @@
-import { ConflictError } from "./localstore.js";
+import { ConflictError } from "./storage.js";
 
 export function showToast(message, { error = false } = {}) {
   const container = document.getElementById("toast-container");

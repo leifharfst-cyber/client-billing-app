@@ -6,6 +6,7 @@
   --text-muted: #6b7280;
   --primary: #2563eb;
   --primary-dark: #1d4ed8;
+  --link: #2563eb;
   --danger: #dc2626;
   --success: #16a34a;
   --warn: #d97706;
@@ -52,6 +53,10 @@ body {
 #sync-indicator { font-size: 0.75rem; color: var(--text-muted); }
 
 .hidden { display: none !important; }
+
+a { color: var(--link); text-decoration: none; }
+a:visited { color: var(--link); }
+a:hover, a:focus-visible { text-decoration: underline; }
 
 main#app { max-width: 960px; margin: 0 auto; padding: 1rem; padding-bottom: 3rem; }
 
@@ -136,6 +141,7 @@ tr.archived { opacity: 0.55; }
     --border: #2c303a;
     --text: #e7e9ee;
     --text-muted: #9aa1ac;
+    --link: #60a5fa;
   }
   .badge.unpaid { background: #4a3a12; color: #fcd34d; }
   .badge.paid { background: #143a24; color: #86efac; }
