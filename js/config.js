@@ -2,8 +2,8 @@
 // app registration (see README.md → "One-time setup"). Until clientId is
 // filled in, the app falls back to the local Python server (serve.py) so it
 // keeps working on this laptop.
-export const clientId = "REPLACE_WITH_CLIENT_ID";
-export const tenantId = "REPLACE_WITH_TENANT_ID";
+export const clientId = "c1040840-2423-44eb-9463-bf9fa7ec5775";
+export const tenantId = "639640a4-e74d-4e76-bddd-8bc8bc687375";
 
 // Folder (relative to the root of your work OneDrive) holding the app's data
 // files. This is the same data/ folder that sits next to this app on disk, so
